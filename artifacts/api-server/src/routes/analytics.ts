@@ -32,7 +32,7 @@ router.get("/", async (_req, res) => {
 
   const wins = trades.filter(t => t.success && t.pnl > 0);
   const losses = trades.filter(t => !t.success || t.pnl <= 0);
-  const winRate = wins.length / trades.length;
+  const winRate = (wins.length / trades.length) * 100;
   const avgHoldTimeMs = trades.reduce((a, t) => a + t.holdTimeMs, 0) / trades.length;
 
   // Sharpe ratio (simplified annualized from trade P&L)
@@ -126,7 +126,7 @@ router.get("/scanner-performance", async (_req, res) => {
       scannerName: s.name,
       totalOpportunities: s.opportunitiesDetected,
       executedTrades: totalTrades,
-      winRate: totalTrades > 0 ? (entry?.wins ?? 0) / totalTrades : s.successRate,
+      winRate: totalTrades > 0 ? ((entry?.wins ?? 0) / totalTrades) * 100 : s.successRate,
       totalPnl: entry?.totalPnl ?? 0,
       avgRoi: totalTrades > 0 ? (entry?.totalRoi ?? 0) / totalTrades : s.avgRoi,
       avgLatencyMs: s.latencyMs,

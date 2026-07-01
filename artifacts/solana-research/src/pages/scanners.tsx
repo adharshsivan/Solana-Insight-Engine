@@ -62,7 +62,7 @@ export default function Scanners() {
                 <div className="grid grid-cols-3 gap-4 border-t border-border pt-4">
                   <div>
                     <p className="text-[10px] font-mono text-muted-foreground mb-1 uppercase">Success</p>
-                    <p className="font-mono font-medium text-sm">{(scanner.successRate * 100).toFixed(1)}%</p>
+                    <p className="font-mono font-medium text-sm">{scanner.successRate.toFixed(1)}%</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-mono text-muted-foreground mb-1 uppercase">Avg ROI</p>

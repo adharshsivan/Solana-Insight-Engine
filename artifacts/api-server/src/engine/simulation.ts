@@ -12,34 +12,45 @@ export interface SimulationResult {
   failureReasons: string[];
 }
 
+// All percentage inputs are decimal fractions (0.005 = 0.5%)
 export function simulate(
   inputAmount: number,
   spreadPct: number,
   confidence: number,
   competition: string,
 ): SimulationResult {
-  const rpcDelayMs = 40 + Math.random() * 80;
+  const rpcDelayMs      = 40 + Math.random() * 80;
   const networkLatencyMs = 20 + Math.random() * 60;
-  const slippage = 0.05 + Math.random() * 0.25;
-  const priorityFee = competition === "extreme" ? 0.25 : competition === "high" ? 0.15 : competition === "medium" ? 0.08 : 0.03;
-  const gasCost = 0.000005;
 
-  const mevProbability = competition === "extreme" ? 0.78 : competition === "high" ? 0.52 : competition === "medium" ? 0.28 : 0.10;
+  // Realistic slippage and fees as decimals
+  const slippage    = 0.0003 + Math.random() * 0.0015;
+  const priorityFee = competition === "extreme" ? 0.0015
+    : competition === "high"    ? 0.0008
+    : competition === "medium"  ? 0.0004
+    : 0.0002;
 
-  const timePenalty = (rpcDelayMs + networkLatencyMs) / 1000 * 0.02;
-  const effectiveSpread = spreadPct / 100 - slippage / 100 - priorityFee / 100 - gasCost - timePenalty;
-  const expectedOutput = inputAmount * (1 + Math.max(0, effectiveSpread));
-  const estimatedPnl = expectedOutput - inputAmount - inputAmount * (priorityFee / 100);
+  const mevProbability = competition === "extreme" ? 0.72
+    : competition === "high"    ? 0.48
+    : competition === "medium"  ? 0.25
+    : 0.08;
 
-  const partialFillRisk = confidence < 80 ? 0.15 : 0.05;
-  const txFailRisk = 0.03;
-  const successProbability = Math.max(0.05, (1 - mevProbability * 0.4) * (1 - partialFillRisk) * (1 - txFailRisk) * (confidence / 100));
+  const timePenalty    = (rpcDelayMs + networkLatencyMs) / 1_000_000; // negligible
+  const effectiveSpread = Math.max(0, spreadPct - slippage - priorityFee - timePenalty);
+
+  const expectedOutput  = inputAmount * (1 + effectiveSpread);
+  const estimatedPnl    = expectedOutput - inputAmount - inputAmount * priorityFee;
+
+  const partialFillRisk = confidence < 70 ? 0.12 : 0.04;
+  const txFailRisk      = 0.03;
+  const successProbability = Math.max(0.05,
+    (1 - mevProbability * 0.45) * (1 - partialFillRisk) * (1 - txFailRisk) * (confidence / 100)
+  );
 
   const failureReasons: string[] = [];
-  if (mevProbability > 0.5) failureReasons.push("High MEV competition probability");
-  if (slippage > 0.15) failureReasons.push("Slippage may exceed expected spread");
-  if (rpcDelayMs + networkLatencyMs > 100) failureReasons.push("Network latency may erode opportunity window");
-  if (effectiveSpread < 0.001) failureReasons.push("Net spread too thin after fees");
+  if (mevProbability > 0.5)   failureReasons.push("High MEV competition probability");
+  if (slippage > spreadPct * 0.5) failureReasons.push("Slippage may consume most of the spread");
+  if (rpcDelayMs + networkLatencyMs > 120) failureReasons.push("Network latency may erode opportunity window");
+  if (effectiveSpread < 0.0001) failureReasons.push("Net spread too thin after fees");
 
   return {
     inputAmount,

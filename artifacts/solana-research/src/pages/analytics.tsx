@@ -150,13 +150,13 @@ export default function Analytics() {
                     <YAxis 
                       stroke="hsl(var(--muted-foreground))"
                       fontSize={12}
-                      tickFormatter={(val) => `${(val * 100).toFixed(0)}%`}
+                      tickFormatter={(val) => `${val.toFixed(0)}%`}
                     />
                     <RechartsTooltip 
                       contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '4px' }}
                       labelStyle={{ color: 'hsl(var(--muted-foreground))', fontFamily: 'monospace' }}
                       itemStyle={{ color: 'hsl(var(--success))', fontFamily: 'monospace' }}
-                      formatter={(val: number) => [`${(val * 100).toFixed(1)}%`, "Win Rate"]}
+                      formatter={(val: number) => [`${val.toFixed(1)}%`, "Win Rate"]}
                     />
                     <Bar dataKey="winRate" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
                   </BarChart>

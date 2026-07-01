@@ -2,17 +2,19 @@ import { useState } from "react";
 import { useGetWallet, useResetWallet, useGetProfitCurve, getGetWalletQueryKey, getGetProfitCurveQueryKey } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { AreaChart, Area, ResponsiveContainer, YAxis } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { Wallet as WalletIcon, RefreshCw, AlertTriangle } from "lucide-react";
 
-const STARTING_CAPITALS = [50, 100, 400, 1000];
+const PRESET_CAPITALS = [50, 100, 500, 1000];
 
 export default function Wallet() {
   const { toast } = useToast();
   const [selectedCapital, setSelectedCapital] = useState<number>(100);
+  const [customInput, setCustomInput] = useState<string>("");
 
   const { data: wallet, isLoading: isLoadingWallet } = useGetWallet(
     { query: { refetchInterval: 3000, queryKey: getGetWalletQueryKey() } }
@@ -25,14 +27,35 @@ export default function Wallet() {
 
   const resetMutation = useResetWallet();
 
+  const handleCustomChange = (val: string) => {
+    setCustomInput(val);
+    const num = parseFloat(val);
+    if (!isNaN(num) && num > 0) {
+      setSelectedCapital(Math.round(num * 100) / 100);
+    }
+  };
+
+  const handlePresetClick = (cap: number) => {
+    setSelectedCapital(cap);
+    setCustomInput("");
+  };
+
+  const effectiveCapital = customInput
+    ? (parseFloat(customInput) > 0 ? parseFloat(customInput) : selectedCapital)
+    : selectedCapital;
+
   const handleReset = () => {
+    if (effectiveCapital <= 0 || isNaN(effectiveCapital)) {
+      toast({ title: "Invalid Amount", description: "Enter a positive capital amount.", variant: "destructive" });
+      return;
+    }
     resetMutation.mutate(
-      { data: { startingCapital: selectedCapital } },
+      { data: { startingCapital: effectiveCapital } },
       {
         onSuccess: () => {
           toast({
-            title: "Wallet Reset Successful",
-            description: `Paper balance set to $${selectedCapital}.`,
+            title: "Wallet Reset",
+            description: `Paper balance set to $${effectiveCapital.toFixed(2)}.`,
           });
         },
         onError: () => {
@@ -83,7 +106,7 @@ export default function Wallet() {
                     </p>
                   </div>
                 </div>
-                
+
                 <div className="flex-1 max-w-sm h-[120px] bg-accent/20 rounded-md border border-border p-2">
                   {isLoadingCurve ? (
                     <Skeleton className="w-full h-full" />
@@ -104,7 +127,7 @@ export default function Wallet() {
                 </div>
               </div>
             )}
-            
+
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-8 border-t border-border pt-6">
               <div>
                 <p className="text-xs font-mono text-muted-foreground mb-1 uppercase">Total Trades</p>
@@ -116,7 +139,7 @@ export default function Wallet() {
               </div>
               <div>
                 <p className="text-xs font-mono text-muted-foreground mb-1 uppercase">Fees Paid</p>
-                <p className="font-mono text-sm font-medium">${(wallet?.totalFeesPaid || 0).toFixed(2)}</p>
+                <p className="font-mono text-sm font-medium">${(wallet?.totalFeesPaid || 0).toFixed(4)}</p>
               </div>
               <div>
                 <p className="text-xs font-mono text-muted-foreground mb-1 uppercase">Starting Cap</p>
@@ -134,7 +157,7 @@ export default function Wallet() {
             </CardTitle>
             <CardDescription className="font-mono text-xs">Reset simulation history and paper capital.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
+          <CardContent className="space-y-5">
             <div className="bg-destructive/10 border border-destructive/30 rounded p-3 text-sm text-destructive flex gap-3">
               <AlertTriangle className="w-5 h-5 shrink-0" />
               <div>
@@ -146,26 +169,47 @@ export default function Wallet() {
             <div className="space-y-3">
               <label className="text-xs font-mono text-muted-foreground uppercase">Select New Capital</label>
               <div className="grid grid-cols-2 gap-2">
-                {STARTING_CAPITALS.map(cap => (
+                {PRESET_CAPITALS.map(cap => (
                   <Button
                     key={cap}
-                    variant={selectedCapital === cap ? "default" : "outline"}
+                    variant={selectedCapital === cap && !customInput ? "default" : "outline"}
                     className="font-mono text-xs"
-                    onClick={() => setSelectedCapital(cap)}
+                    onClick={() => handlePresetClick(cap)}
                   >
-                    ${cap}
+                    ${cap.toLocaleString()}
                   </Button>
                 ))}
               </div>
             </div>
 
-            <Button 
-              variant="destructive" 
+            <div className="space-y-2">
+              <label className="text-xs font-mono text-muted-foreground uppercase">Custom Amount</label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-mono text-sm">$</span>
+                <Input
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="Enter any amount…"
+                  value={customInput}
+                  onChange={e => handleCustomChange(e.target.value)}
+                  className="pl-7 font-mono text-sm bg-background"
+                />
+              </div>
+              {customInput && parseFloat(customInput) > 0 && (
+                <p className="text-xs font-mono text-success">
+                  Will reset to ${parseFloat(customInput).toFixed(2)}
+                </p>
+              )}
+            </div>
+
+            <Button
+              variant="destructive"
               className="w-full font-mono font-bold uppercase tracking-wider"
               onClick={handleReset}
-              disabled={resetMutation.isPending}
+              disabled={resetMutation.isPending || effectiveCapital <= 0 || isNaN(effectiveCapital)}
             >
-              {resetMutation.isPending ? "RESETTING..." : "CONFIRM RESET"}
+              {resetMutation.isPending ? "RESETTING..." : `RESET TO $${effectiveCapital > 0 ? effectiveCapital.toFixed(2) : "?"}`}
             </Button>
           </CardContent>
         </Card>
