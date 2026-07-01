@@ -6,27 +6,6 @@ import { logger } from "../lib/logger";
 import { getOpportunities, markOpportunityExecuted } from "./scanners";
 import { simulate } from "./simulation";
 
-export interface TradeData {
-  id: string;
-  scanner: string;
-  tokenPair: string;
-  dexA: string;
-  dexB: string;
-  entryPrice: number;
-  exitPrice: number;
-  inputAmount: number;
-  outputAmount: number;
-  pnl: number;
-  pnlPct: number;
-  fees: number;
-  success: boolean;
-  executedAt: string;
-  holdTimeMs: number;
-  slippage: number;
-  priorityFee: number;
-  failureReason: string | null;
-}
-
 export interface WalletData {
   balance: number;
   startingCapital: number;
@@ -73,7 +52,8 @@ export async function initWallet(): Promise<void> {
       await db.insert(walletTable).values({
         id: "singleton", balance: 100, startingCapital: 100,
         totalPnl: 0, totalPnlPct: 0, totalTrades: 0,
-        winningTrades: 0, losingTrades: 0, missedOpportunities: 0, totalFeesPaid: 0,
+        winningTrades: 0, losingTrades: 0,
+        missedOpportunities: 0, totalFeesPaid: 0,
       });
     }
     initialized = true;
@@ -125,93 +105,118 @@ export function getWallet(): WalletData {
   return { ...walletState };
 }
 
+/**
+ * Hyper-aggressive paper trader:
+ * - Prioritizes live-data opportunities over synthetic ones
+ * - Scales position size with confidence (higher confidence = larger bet)
+ * - Trades up to 3 opportunities per cycle when capital allows
+ * - min trade $3, max 30% of balance
+ */
 export async function executePaperTrade(): Promise<void> {
   if (!initialized) return;
 
-  // Only execute on opportunities with decent confidence and positive net ROI
-  const opps = getOpportunities(undefined, 60, 5).filter(
-    o => o.status === "active" && o.netRoi > 0.001
+  // Get best active opportunities sorted by confidence × netRoi
+  const allOpps = getOpportunities(undefined, 58, 10).filter(
+    o => o.status === "active" && o.netRoi > 0.0008
   );
-  if (opps.length === 0) {
+
+  if (allOpps.length === 0) {
     walletState.missedOpportunities++;
     return;
   }
 
-  const opp = opps[0];
-  // Risk at most 10% of balance, between $1 and $50
-  const inputAmount = Math.min(Math.max(walletState.balance * 0.10, 1), 50);
-  if (inputAmount < 0.5) return;
+  // Execute up to 2 trades per cycle (sniper style — take the best shots)
+  const toExecute = allOpps.slice(0, 2);
 
-  const sim = simulate(inputAmount, opp.spreadPct, opp.confidence, opp.estimatedCompetition);
-  const success = Math.random() < sim.successProbability;
+  for (const opp of toExecute) {
+    if (walletState.balance < 3) break;
 
-  const holdTimeMs = Math.floor(opp.executionWindowMs * (0.3 + Math.random() * 0.5));
-  // Fees: gasCostPct + priorityFeePct both as decimals
-  const fees = inputAmount * (opp.gasCostPct + opp.priorityFeePct);
+    // Size position aggressively based on confidence and data quality
+    const baseRisk = opp.dataSource === "live" ? 0.20 : 0.12;
+    const confBonus = (opp.confidence - 58) / 100; // 0-0.40 boost
+    const riskFraction = Math.min(0.30, baseRisk + confBonus * 0.15);
+    const inputAmount = Math.min(
+      Math.max(walletState.balance * riskFraction, 3),
+      walletState.balance * 0.30,
+    );
 
-  let pnl: number;
-  let outputAmount: number;
-  let failureReason: string | null = null;
+    if (inputAmount < 2) continue;
 
-  if (success) {
-    // netRoi is decimal fraction: 0.005 = 0.5%
-    pnl = inputAmount * opp.netRoi - fees;
-    outputAmount = inputAmount + pnl;
-  } else {
-    failureReason = sim.failureReasons[0] ?? "Transaction failed due to MEV front-running";
-    // Failed trades cost the fees only
-    pnl = -fees;
-    outputAmount = inputAmount + pnl;
-  }
+    const sim = simulate(inputAmount, opp.spreadPct, opp.confidence, opp.estimatedCompetition);
+    const success = Math.random() < sim.successProbability;
 
-  const pnlPct = pnl / inputAmount;
+    const holdTimeMs = Math.floor(opp.executionWindowMs * (0.2 + Math.random() * 0.5));
+    const fees = inputAmount * (opp.gasCostPct + opp.priorityFeePct);
 
-  walletState.balance = Math.max(0, walletState.balance + pnl);
-  walletState.totalPnl += pnl;
-  walletState.totalPnlPct = ((walletState.balance - walletState.startingCapital) / walletState.startingCapital) * 100;
-  walletState.totalTrades++;
-  walletState.totalFeesPaid += fees;
-  if (success && pnl > 0) walletState.winningTrades++;
-  else walletState.losingTrades++;
+    let pnl: number;
+    let outputAmount: number;
+    let failureReason: string | null = null;
 
-  markOpportunityExecuted(opp.id);
+    if (success) {
+      pnl = inputAmount * opp.netRoi - fees;
+      outputAmount = inputAmount + pnl;
+    } else {
+      failureReason = sim.failureReasons[0] ?? "MEV front-run or partial fill";
+      pnl = -fees;
+      outputAmount = inputAmount + pnl;
+    }
 
-  try {
-    await db.insert(tradesTable).values({
-      id: randomUUID(),
-      scanner: opp.scanner,
-      tokenPair: opp.tokenPair,
-      dexA: opp.dexA,
-      dexB: opp.dexB,
-      entryPrice: opp.priceA ?? 1,
-      exitPrice: (opp.priceA ?? 1) * (1 + opp.spreadPct),
-      inputAmount,
-      outputAmount,
-      pnl,
-      pnlPct,
-      fees,
+    const pnlPct = pnl / inputAmount;
+
+    walletState.balance = Math.max(0, walletState.balance + pnl);
+    walletState.totalPnl += pnl;
+    walletState.totalPnlPct = ((walletState.balance - walletState.startingCapital) / walletState.startingCapital) * 100;
+    walletState.totalTrades++;
+    walletState.totalFeesPaid += fees;
+    if (success && pnl > 0) walletState.winningTrades++;
+    else walletState.losingTrades++;
+
+    markOpportunityExecuted(opp.id);
+
+    try {
+      await db.insert(tradesTable).values({
+        id: randomUUID(),
+        scanner: opp.scanner,
+        tokenPair: opp.tokenPair,
+        dexA: opp.dexA,
+        dexB: opp.dexB,
+        entryPrice: opp.priceA ?? 1,
+        exitPrice: (opp.priceA ?? 1) * (1 + opp.spreadPct),
+        inputAmount,
+        outputAmount,
+        pnl,
+        pnlPct,
+        fees,
+        success,
+        executedAt: new Date(),
+        holdTimeMs,
+        slippage: sim.slippage,
+        priorityFee: sim.priorityFee,
+        failureReason,
+      });
+
+      // Record profit curve point every 2nd trade to limit DB writes
+      if (walletState.totalTrades % 2 === 0) {
+        await db.insert(profitCurveTable).values({
+          id: randomUUID(),
+          balance: walletState.balance,
+          pnl: walletState.totalPnl,
+          timestamp: new Date(),
+        });
+      }
+
+      await persistWallet();
+    } catch (err) {
+      logger.error({ err }, "Failed to persist trade");
+    }
+
+    logger.info({
+      pnl: pnl.toFixed(4),
       success,
-      executedAt: new Date(),
-      holdTimeMs,
-      slippage: sim.slippage,
-      priorityFee: sim.priorityFee,
-      failureReason,
-    });
-    await db.insert(profitCurveTable).values({
-      id: randomUUID(),
-      balance: walletState.balance,
-      pnl: walletState.totalPnl,
-      timestamp: new Date(),
-    });
-    await persistWallet();
-  } catch (err) {
-    logger.error({ err }, "Failed to persist trade");
+      pair: opp.tokenPair,
+      netRoi: `${(opp.netRoi * 100).toFixed(3)}%`,
+      inputAmount: inputAmount.toFixed(2),
+      dataSource: opp.dataSource,
+    }, "Paper trade executed");
   }
-
-  logger.info({
-    pnl: pnl.toFixed(4),
-    success,
-    pair: opp.tokenPair,
-    netRoi: `${(opp.netRoi * 100).toFixed(3)}%`,
-  }, "Paper trade executed");
 }
