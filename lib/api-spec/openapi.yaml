@@ -3,20 +3,33 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Solana Research Engine API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: opportunities
+    description: Live opportunity detection
+  - name: scanners
+    description: Scanner status and stats
+  - name: tokens
+    description: Token scoring and rankings
+  - name: wallet
+    description: Paper wallet management
+  - name: trades
+    description: Trade history
+  - name: analytics
+    description: Performance analytics
+  - name: pools
+    description: DEX pool state
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +37,227 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /opportunities:
+    get:
+      operationId: listOpportunities
+      tags: [opportunities]
+      summary: List current live opportunities ranked by expected ROI
+      parameters:
+        - name: scanner
+          in: query
+          schema:
+            type: string
+        - name: minConfidence
+          in: query
+          schema:
+            type: number
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of opportunities
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Opportunity"
+
+  /opportunities/{id}:
+    get:
+      operationId: getOpportunity
+      tags: [opportunities]
+      summary: Get a single opportunity with simulation details
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Opportunity detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpportunityDetail"
+        "404":
+          description: Not found
+
+  /scanners:
+    get:
+      operationId: listScanners
+      tags: [scanners]
+      summary: Get all scanner statuses and performance stats
+      responses:
+        "200":
+          description: Scanner list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Scanner"
+
+  /tokens:
+    get:
+      operationId: listTokens
+      tags: [tokens]
+      summary: Get scored and ranked token list
+      parameters:
+        - name: minScore
+          in: query
+          schema:
+            type: number
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Token list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Token"
+
+  /wallet:
+    get:
+      operationId: getWallet
+      tags: [wallet]
+      summary: Get paper wallet state
+      responses:
+        "200":
+          description: Wallet state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Wallet"
+
+  /wallet/reset:
+    post:
+      operationId: resetWallet
+      tags: [wallet]
+      summary: Reset paper wallet to starting capital
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WalletResetInput"
+      responses:
+        "200":
+          description: Reset wallet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Wallet"
+
+  /trades:
+    get:
+      operationId: listTrades
+      tags: [trades]
+      summary: Get paper trade history
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: scanner
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Trade list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Trade"
+
+  /analytics:
+    get:
+      operationId: getAnalytics
+      tags: [analytics]
+      summary: Get full analytics dashboard metrics
+      responses:
+        "200":
+          description: Analytics data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Analytics"
+
+  /analytics/profit-curve:
+    get:
+      operationId: getProfitCurve
+      tags: [analytics]
+      summary: Get profit curve time series for charting
+      parameters:
+        - name: hours
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Profit curve data points
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProfitPoint"
+
+  /analytics/scanner-performance:
+    get:
+      operationId: getScannerPerformance
+      tags: [analytics]
+      summary: Get per-scanner performance breakdown
+      responses:
+        "200":
+          description: Scanner performance data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScannerPerformance"
+
+  /pools:
+    get:
+      operationId: listPools
+      tags: [pools]
+      summary: Get current DEX pool states from memory cache
+      parameters:
+        - name: dex
+          in: query
+          schema:
+            type: string
+        - name: token
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Pool list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Pool"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +268,309 @@ components:
       required:
         - status
 
+    Opportunity:
+      type: object
+      required: [id, scanner, tokenPair, confidence, expectedRoi, netRoi, executionWindowMs, estimatedCompetition, grade, status, detectedAt, dexA, dexB, spreadPct, gasCostPct, priorityFeePct, slippagePct]
+      properties:
+        id:
+          type: string
+        scanner:
+          type: string
+        tokenPair:
+          type: string
+        confidence:
+          type: number
+        expectedRoi:
+          type: number
+        netRoi:
+          type: number
+        executionWindowMs:
+          type: integer
+        estimatedCompetition:
+          type: string
+          enum: [low, medium, high, extreme]
+        grade:
+          type: string
+        status:
+          type: string
+          enum: [active, expired, executed, missed]
+        detectedAt:
+          type: string
+        dexA:
+          type: string
+        dexB:
+          type: string
+        spreadPct:
+          type: number
+        gasCostPct:
+          type: number
+        priorityFeePct:
+          type: number
+        slippagePct:
+          type: number
+        priceA:
+          type: ["number", "null"]
+        priceB:
+          type: ["number", "null"]
+
+    OpportunityDetail:
+      type: object
+      required: [opportunity, simulation]
+      properties:
+        opportunity:
+          $ref: "#/components/schemas/Opportunity"
+        simulation:
+          $ref: "#/components/schemas/Simulation"
+
+    Simulation:
+      type: object
+      required: [inputAmount, expectedOutput, slippage, priorityFee, rpcDelayMs, networkLatencyMs, successProbability, mevCompetitionProbability, expectedConfirmationSlot, estimatedPnl, failureReasons]
+      properties:
+        inputAmount:
+          type: number
+        expectedOutput:
+          type: number
+        slippage:
+          type: number
+        priorityFee:
+          type: number
+        rpcDelayMs:
+          type: number
+        networkLatencyMs:
+          type: number
+        successProbability:
+          type: number
+        mevCompetitionProbability:
+          type: number
+        expectedConfirmationSlot:
+          type: integer
+        estimatedPnl:
+          type: number
+        failureReasons:
+          type: array
+          items:
+            type: string
+
+    Scanner:
+      type: object
+      required: [id, name, description, status, opportunitiesDetected, successRate, avgRoi, lastTrigger, latencyMs]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [scanning, idle, error]
+        opportunitiesDetected:
+          type: integer
+        successRate:
+          type: number
+        avgRoi:
+          type: number
+        lastTrigger:
+          type: ["string", "null"]
+        latencyMs:
+          type: number
+
+    Token:
+      type: object
+      required: [mint, symbol, name, score, liquidity, volume24h, ageHours, holderCount, tvl, volatility, pumpProbability, whaleConcentration, price]
+      properties:
+        mint:
+          type: string
+        symbol:
+          type: string
+        name:
+          type: string
+        score:
+          type: number
+        liquidity:
+          type: number
+        volume24h:
+          type: number
+        ageHours:
+          type: number
+        holderCount:
+          type: integer
+        tvl:
+          type: number
+        volatility:
+          type: number
+        pumpProbability:
+          type: number
+        whaleConcentration:
+          type: number
+        price:
+          type: number
+        change24h:
+          type: ["number", "null"]
+
+    Wallet:
+      type: object
+      required: [balance, startingCapital, totalPnl, totalPnlPct, totalTrades, winningTrades, losingTrades, missedOpportunities, totalFeesPaid]
+      properties:
+        balance:
+          type: number
+        startingCapital:
+          type: number
+        totalPnl:
+          type: number
+        totalPnlPct:
+          type: number
+        totalTrades:
+          type: integer
+        winningTrades:
+          type: integer
+        losingTrades:
+          type: integer
+        missedOpportunities:
+          type: integer
+        totalFeesPaid:
+          type: number
+
+    WalletResetInput:
+      type: object
+      required: [startingCapital]
+      properties:
+        startingCapital:
+          type: number
+
+    Trade:
+      type: object
+      required: [id, scanner, tokenPair, dexA, dexB, entryPrice, exitPrice, inputAmount, outputAmount, pnl, pnlPct, fees, success, executedAt, holdTimeMs, slippage, priorityFee, failureReason]
+      properties:
+        id:
+          type: string
+        scanner:
+          type: string
+        tokenPair:
+          type: string
+        dexA:
+          type: string
+        dexB:
+          type: string
+        entryPrice:
+          type: number
+        exitPrice:
+          type: number
+        inputAmount:
+          type: number
+        outputAmount:
+          type: number
+        pnl:
+          type: number
+        pnlPct:
+          type: number
+        fees:
+          type: number
+        success:
+          type: boolean
+        executedAt:
+          type: string
+        holdTimeMs:
+          type: integer
+        slippage:
+          type: number
+        priorityFee:
+          type: number
+        failureReason:
+          type: ["string", "null"]
+
+    Analytics:
+      type: object
+      required: [sharpeRatio, maxDrawdown, maxDrawdownPct, winRate, avgHoldTimeMs, avgSpread, bestScanner, worstScanner, totalOpportunitiesDetected, opportunitiesExecuted, opportunitiesMissed, avgOpportunityLifetimeMs, expectedVsRealizedPnl, profitFactor]
+      properties:
+        sharpeRatio:
+          type: number
+        maxDrawdown:
+          type: number
+        maxDrawdownPct:
+          type: number
+        winRate:
+          type: number
+        avgHoldTimeMs:
+          type: number
+        avgSpread:
+          type: number
+        bestScanner:
+          type: string
+        worstScanner:
+          type: string
+        totalOpportunitiesDetected:
+          type: integer
+        opportunitiesExecuted:
+          type: integer
+        opportunitiesMissed:
+          type: integer
+        avgOpportunityLifetimeMs:
+          type: number
+        expectedVsRealizedPnl:
+          type: number
+        profitFactor:
+          type: number
+
+    ProfitPoint:
+      type: object
+      required: [timestamp, balance, pnl]
+      properties:
+        timestamp:
+          type: string
+        balance:
+          type: number
+        pnl:
+          type: number
+
+    ScannerPerformance:
+      type: object
+      required: [scannerId, scannerName, totalOpportunities, executedTrades, winRate, totalPnl, avgRoi, avgLatencyMs]
+      properties:
+        scannerId:
+          type: string
+        scannerName:
+          type: string
+        totalOpportunities:
+          type: integer
+        executedTrades:
+          type: integer
+        winRate:
+          type: number
+        totalPnl:
+          type: number
+        avgRoi:
+          type: number
+        avgLatencyMs:
+          type: number
+
+    Pool:
+      type: object
+      required: [id, dex, tokenA, tokenB, tokenPair, priceA, priceB, liquidity, volume24h, fee, lastUpdate, tvl]
+      properties:
+        id:
+          type: string
+        dex:
+          type: string
+        tokenA:
+          type: string
+        tokenB:
+          type: string
+        tokenPair:
+          type: string
+        priceA:
+          type: number
+        priceB:
+          type: number
+        liquidity:
+          type: number
+        volume24h:
+          type: number
+        fee:
+          type: number
+        lastUpdate:
+          type: string
+        tvl:
+          type: number
+        spread:
+          type: ["number", "null"]

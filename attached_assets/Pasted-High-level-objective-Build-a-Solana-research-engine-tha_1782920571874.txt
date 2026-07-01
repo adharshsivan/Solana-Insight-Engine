@@ -1,0 +1,560 @@
+High level objective
+
+Build a Solana research engine that continuously watches the entire ecosystem, detects opportunities in milliseconds, scores them, simulates execution with realistic costs, and ranks every strategy by expected profitability.
+
+Think of it as three systems:
+
+• Data Engine
+• Opportunity Engine
+• Simulation Engine
+
+Everything else supports those.
+
+====================================================================
+SYSTEM ARCHITECTURE
+
+Internet
+
+↓
+
+RPC Nodes (multiple)
+
+↓
+
+Live WebSocket Layer
+
+↓
+
+Memory Database
+
+↓
+
+Opportunity Engine
+
+↓
+
+Strategy Engine
+
+↓
+
+Paper Execution
+
+↓
+
+Analytics Dashboard
+
+====================================================================
+LIVE DATA LAYER
+
+Use multiple sources simultaneously.
+
+Source A
+Solana RPC WebSockets
+
+Purpose
+
+• account updates
+• new blocks
+• slot changes
+
+Latency
+
+Excellent
+
+Source B
+
+Jupiter Quote API
+
+Purpose
+
+• swap quotes
+• best routes
+
+Source C
+
+DEX Pool Updates
+
+Watch
+
+• Raydium
+• Orca
+• Meteora
+• PumpSwap
+• Phoenix
+• OpenBook
+
+Source D
+
+Jito
+
+Monitor
+
+• bundles
+• block timing
+• priority fee trends
+
+Source E
+
+Mempool equivalent
+
+Monitor
+
+Pending swaps
+
+Large swaps
+
+Whale transactions
+
+Liquidations
+
+====================================================================
+IN-MEMORY CACHE
+
+Never query APIs repeatedly.
+
+Instead
+
+Pool State
+
+↓
+
+Memory
+
+↓
+
+Opportunity Engine
+
+Example
+
+SOL-USDC
+
+Pool A
+
+Price
+
+155.221
+
+Pool B
+
+155.259
+
+Pool C
+
+155.187
+
+Every update
+
+Only changed pools update.
+
+Everything else stays in RAM.
+
+====================================================================
+TOKEN FILTER
+
+Instead of every token
+
+Score tokens.
+
+Liquidity
+
+24h Volume
+
+Age
+
+Holder Count
+
+TVL
+
+Volatility
+
+Pump probability
+
+Whale concentration
+
+Fresh listings
+
+Example
+
+BONK
+
+Score
+
+92
+
+JUP
+
+Score
+
+97
+
+Random Meme
+
+Score
+
+15
+
+Ignore low scores.
+
+====================================================================
+OPPORTUNITY ENGINE
+
+Run independent scanners in parallel.
+
+Scanner 1
+
+Cross DEX Arbitrage
+
+Scanner 2
+
+Triangular Arbitrage
+
+Scanner 3
+
+Multi-hop Arbitrage
+
+Scanner 4
+
+Liquidity imbalance
+
+Scanner 5
+
+Large whale impact prediction
+
+Scanner 6
+
+Pool desynchronization
+
+Scanner 7
+
+Fresh listing detection
+
+Scanner 8
+
+Large liquidity addition
+
+Scanner 9
+
+Liquidity removal
+
+Scanner 10
+
+Abnormal spread detector
+
+Scanner 11
+
+Flash crash detection
+
+Scanner 12
+
+Price recovery detector
+
+Scanner 13
+
+Volatility breakout
+
+Scanner 14
+
+Funding mismatch
+
+Scanner 15
+
+Cross-chain price deviation
+
+Each scanner produces:
+
+Opportunity ID
+
+Confidence
+
+Expected ROI
+
+Execution window
+
+Estimated competition
+
+====================================================================
+STRATEGY ENGINE
+
+Every opportunity gets scored.
+
+Example
+
+Raw Spread
+
+0.9%
+
+Gas
+
+0.15%
+
+Priority Fee
+
+0.10%
+
+Slippage
+
+0.12%
+
+Net
+
+0.53%
+
+Confidence
+
+93%
+
+Trade Quality
+
+A+
+
+Then paper execute.
+
+====================================================================
+LATENCY ENGINE
+
+Everything asynchronous.
+
+Worker
+
+DEX 1
+
+Worker
+
+DEX 2
+
+Worker
+
+DEX 3
+
+Worker
+
+Whale monitor
+
+Worker
+
+Pool updates
+
+Worker
+
+Jupiter
+
+Worker
+
+Analytics
+
+Independent queues.
+
+Avoid blocking.
+
+====================================================================
+SIMULATION ENGINE
+
+Very realistic.
+
+Include
+
+RPC delay
+
+Network latency
+
+Price movement
+
+Slippage
+
+Partial fills
+
+Failed transaction probability
+
+Priority fees
+
+MEV competition probability
+
+Expected confirmation slot
+
+Never assume perfect fills.
+
+====================================================================
+DISCOVERY ENGINE
+
+This is where the system searches for unusual situations rather than fixed patterns.
+
+Examples include:
+
+Price gaps larger than historical norms.
+
+Pools that stop updating while comparable markets continue moving.
+
+Large swaps that temporarily skew a concentrated liquidity pool.
+
+Rapid liquidity additions or removals.
+
+New token launches with fragmented liquidity.
+
+Temporary discrepancies between oracle prices and pool prices.
+
+Extreme volatility immediately after major announcements.
+
+The engine records these events, clusters similar cases, and evaluates how often they would have produced profitable paper trades after accounting for fees and execution delays.
+
+====================================================================
+AI SCORING
+
+Instead of
+
+Trade because spread > 1%
+
+Train a model
+
+Input
+
+200+ features
+
+Output
+
+Probability
+
+Examples
+
+87%
+
+Likely profitable
+
+23%
+
+Ignore
+
+Inputs
+
+Pool depth
+
+Time of day
+
+Whale activity
+
+Volatility
+
+Gas
+
+Latency
+
+Historical success
+
+Market trend
+
+Competition
+
+Liquidity
+
+Token age
+
+Order flow
+
+====================================================================
+PAPER WALLET
+
+Starting Capital
+
+Editable
+
+$50
+
+$100
+
+$400
+
+$1000
+
+Every trade
+
+Updates balance.
+
+Every mistake
+
+Recorded.
+
+Every missed opportunity
+
+Recorded.
+
+====================================================================
+ANALYTICS
+
+Dashboard
+
+Profit Curve
+
+Sharpe Ratio
+
+Drawdown
+
+Win Rate
+
+Average Hold Time
+
+Best Strategy
+
+Worst Strategy
+
+Most Profitable Scanner
+
+Highest Latency
+
+Average Spread
+
+Opportunity Lifetime
+
+Expected vs Realized PnL
+
+====================================================================
+AUTOMATIC EVOLUTION
+
+Every weekend
+
+Analyze
+
+100,000 simulated trades
+
+Questions
+
+Which scanner works best?
+
+Which DEX has highest success?
+
+Which tokens lose money?
+
+Which hours perform best?
+
+Which opportunities disappear too quickly?
+
+Generate a new ranked strategy list for the next week.
+
+====================================================================
+TECH STACK
+
+Backend
+
+Rust for latency-sensitive ingestion and execution simulation.
+
+Node.js or TypeScript for orchestration, APIs, and dashboards.
+
+Database
+
+ClickHouse for analytical event storage.
+
+Redis for hot in-memory state.
+
+Frontend
+
+Next.js
+
+Charts
+
+Apache ECharts
+
+Communication
+
+WebSockets
+
+Message Bus
+
+NATS or Redis Streams

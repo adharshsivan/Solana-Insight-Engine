@@ -1,0 +1,203 @@
+import { randomUUID } from "crypto";
+import { db } from "@workspace/db";
+import { walletTable, tradesTable, profitCurveTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import { logger } from "../lib/logger";
+import { getOpportunities, markOpportunityExecuted, getOpportunityById } from "./scanners";
+import { simulate } from "./simulation";
+
+export interface TradeData {
+  id: string;
+  scanner: string;
+  tokenPair: string;
+  dexA: string;
+  dexB: string;
+  entryPrice: number;
+  exitPrice: number;
+  inputAmount: number;
+  outputAmount: number;
+  pnl: number;
+  pnlPct: number;
+  fees: number;
+  success: boolean;
+  executedAt: string;
+  holdTimeMs: number;
+  slippage: number;
+  priorityFee: number;
+  failureReason: string | null;
+}
+
+export interface WalletData {
+  balance: number;
+  startingCapital: number;
+  totalPnl: number;
+  totalPnlPct: number;
+  totalTrades: number;
+  winningTrades: number;
+  losingTrades: number;
+  missedOpportunities: number;
+  totalFeesPaid: number;
+}
+
+let walletState: WalletData = {
+  balance: 100,
+  startingCapital: 100,
+  totalPnl: 0,
+  totalPnlPct: 0,
+  totalTrades: 0,
+  winningTrades: 0,
+  losingTrades: 0,
+  missedOpportunities: 0,
+  totalFeesPaid: 0,
+};
+
+let initialized = false;
+
+export async function initWallet(): Promise<void> {
+  try {
+    const rows = await db.select().from(walletTable).where(eq(walletTable.id, "singleton"));
+    if (rows.length > 0) {
+      const r = rows[0];
+      walletState = {
+        balance: r.balance,
+        startingCapital: r.startingCapital,
+        totalPnl: r.totalPnl,
+        totalPnlPct: r.totalPnlPct,
+        totalTrades: r.totalTrades,
+        winningTrades: r.winningTrades,
+        losingTrades: r.losingTrades,
+        missedOpportunities: r.missedOpportunities,
+        totalFeesPaid: r.totalFeesPaid,
+      };
+    } else {
+      await db.insert(walletTable).values({ id: "singleton", balance: 100, startingCapital: 100 });
+    }
+    initialized = true;
+  } catch (err) {
+    logger.error({ err }, "Failed to init wallet");
+  }
+}
+
+async function persistWallet(): Promise<void> {
+  try {
+    await db.update(walletTable).set({
+      balance: walletState.balance,
+      totalPnl: walletState.totalPnl,
+      totalPnlPct: walletState.totalPnlPct,
+      totalTrades: walletState.totalTrades,
+      winningTrades: walletState.winningTrades,
+      losingTrades: walletState.losingTrades,
+      missedOpportunities: walletState.missedOpportunities,
+      totalFeesPaid: walletState.totalFeesPaid,
+      updatedAt: new Date(),
+    }).where(eq(walletTable.id, "singleton"));
+  } catch (err) {
+    logger.error({ err }, "Failed to persist wallet");
+  }
+}
+
+export async function resetWallet(startingCapital: number): Promise<WalletData> {
+  walletState = {
+    balance: startingCapital,
+    startingCapital,
+    totalPnl: 0,
+    totalPnlPct: 0,
+    totalTrades: 0,
+    winningTrades: 0,
+    losingTrades: 0,
+    missedOpportunities: 0,
+    totalFeesPaid: 0,
+  };
+  await db.update(walletTable).set({ ...walletState, id: "singleton", updatedAt: new Date() }).where(eq(walletTable.id, "singleton"));
+  await db.insert(profitCurveTable).values({ id: randomUUID(), balance: startingCapital, pnl: 0, timestamp: new Date() });
+  return walletState;
+}
+
+export function getWallet(): WalletData {
+  return { ...walletState };
+}
+
+export async function executePaperTrade(): Promise<void> {
+  if (!initialized) return;
+
+  const opps = getOpportunities(undefined, 60, 3).filter(o => o.status === "active" && o.netRoi > 0.1);
+  if (opps.length === 0) {
+    walletState.missedOpportunities++;
+    return;
+  }
+
+  const opp = opps[0];
+  const inputAmount = Math.min(walletState.balance * 0.1, 20);
+  if (inputAmount < 0.5) return;
+
+  const sim = simulate(inputAmount, opp.spreadPct, opp.confidence, opp.estimatedCompetition);
+  const success = Math.random() < sim.successProbability;
+
+  const holdTimeMs = opp.executionWindowMs * (0.3 + Math.random() * 0.5);
+  const fees = inputAmount * (opp.gasCostPct + opp.priorityFeePct) / 100;
+
+  let pnl: number;
+  let outputAmount: number;
+  let failureReason: string | null = null;
+
+  if (success) {
+    pnl = inputAmount * opp.netRoi / 100 - fees;
+    outputAmount = inputAmount + pnl;
+  } else {
+    const failReason = sim.failureReasons[0] ?? "Transaction failed due to MEV front-running";
+    failureReason = failReason;
+    pnl = -fees * 2;
+    outputAmount = inputAmount + pnl;
+  }
+
+  const pnlPct = (pnl / inputAmount) * 100;
+
+  const trade: TradeData = {
+    id: randomUUID(),
+    scanner: opp.scanner,
+    tokenPair: opp.tokenPair,
+    dexA: opp.dexA,
+    dexB: opp.dexB,
+    entryPrice: opp.priceA ?? 1,
+    exitPrice: (opp.priceA ?? 1) * (1 + opp.spreadPct / 100),
+    inputAmount,
+    outputAmount,
+    pnl,
+    pnlPct,
+    fees,
+    success,
+    executedAt: new Date().toISOString(),
+    holdTimeMs: Math.floor(holdTimeMs),
+    slippage: sim.slippage,
+    priorityFee: sim.priorityFee,
+    failureReason,
+  };
+
+  walletState.balance += pnl;
+  walletState.totalPnl += pnl;
+  walletState.totalPnlPct = ((walletState.balance - walletState.startingCapital) / walletState.startingCapital) * 100;
+  walletState.totalTrades++;
+  walletState.totalFeesPaid += fees;
+  if (success && pnl > 0) walletState.winningTrades++;
+  else walletState.losingTrades++;
+
+  markOpportunityExecuted(opp.id);
+
+  try {
+    await db.insert(tradesTable).values({
+      ...trade,
+      executedAt: new Date(trade.executedAt),
+    });
+    await db.insert(profitCurveTable).values({
+      id: randomUUID(),
+      balance: walletState.balance,
+      pnl: walletState.totalPnl,
+      timestamp: new Date(),
+    });
+    await persistWallet();
+  } catch (err) {
+    logger.error({ err }, "Failed to persist trade");
+  }
+
+  logger.info({ pnl, success, pair: opp.tokenPair }, "Paper trade executed");
+}
