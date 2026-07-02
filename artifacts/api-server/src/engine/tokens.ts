@@ -37,7 +37,13 @@ const TOKEN_META: Omit<TokenData, "score" | "price" | "change5m" | "change1h" | 
   { mint: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",  symbol: "RAY",  name: "Raydium",            ageHours: 28000, holderCount: 180_000,   tvl: 95_000_000,    volatility: 0.092, pumpProbability: 0.28, whaleConcentration: 0.35 },
   { mint: "orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE",  symbol: "ORCA", name: "Orca",               ageHours: 26000, holderCount: 95_000,    tvl: 65_000_000,    volatility: 0.085, pumpProbability: 0.25, whaleConcentration: 0.29 },
   { mint: "HZ1JovNiVvGrG6esgvU8GpUk88mcdbe7xqakWkaoFMLH", symbol: "PYTH", name: "Pyth Network",       ageHours: 5000,  holderCount: 145_000,   tvl: 55_000_000,    volatility: 0.095, pumpProbability: 0.31, whaleConcentration: 0.28 },
-  { mint: "WENWENvqqNya429ubCdR81ZmD69brwQaaBYY6p3LCpk",   symbol: "WEN",  name: "Wen",               ageHours: 3000,  holderCount: 320_000,   tvl: 28_000_000,    volatility: 0.18,  pumpProbability: 0.72, whaleConcentration: 0.42 },
+  { mint: "WENWENvqqNya429ubCdR81ZmD69brwQaaBYY6p3LCpk",   symbol: "WEN",    name: "Wen",                 ageHours: 3000,  holderCount: 320_000,   tvl: 28_000_000,    volatility: 0.18,  pumpProbability: 0.72, whaleConcentration: 0.42 },
+  { mint: "jtojtomepa8b1MbbNDrVKmReMeCEtP7bCTRX9ySe1fo",  symbol: "JTO",    name: "Jito",                ageHours: 7000,  holderCount: 230_000,   tvl: 180_000_000,   volatility: 0.10,  pumpProbability: 0.38, whaleConcentration: 0.25 },
+  { mint: "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", symbol: "JITO",   name: "Jito Staked SOL",     ageHours: 9000,  holderCount: 85_000,    tvl: 520_000_000,   volatility: 0.047, pumpProbability: 0.10, whaleConcentration: 0.20 },
+  { mint: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr", symbol: "POPCAT", name: "Popcat",              ageHours: 4500,  holderCount: 190_000,   tvl: 95_000_000,    volatility: 0.20,  pumpProbability: 0.75, whaleConcentration: 0.35 },
+  { mint: "MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5",  symbol: "MEW",    name: "cat in a dogs world", ageHours: 2500,  holderCount: 280_000,   tvl: 45_000_000,    volatility: 0.25,  pumpProbability: 0.78, whaleConcentration: 0.38 },
+  { mint: "MangoCzJ36AjZyKwVj3VnYU4GTonjfVEnJmvvWaxLac",  symbol: "MNGO",   name: "Mango",               ageHours: 20000, holderCount: 60_000,    tvl: 12_000_000,    volatility: 0.13,  pumpProbability: 0.22, whaleConcentration: 0.40 },
+  { mint: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", symbol: "SAMO",   name: "Samoyedcoin",         ageHours: 15000, holderCount: 72_000,    tvl: 8_000_000,     volatility: 0.17,  pumpProbability: 0.48, whaleConcentration: 0.33 },
 ];
 
 const tokenCache = new Map<string, TokenData>();

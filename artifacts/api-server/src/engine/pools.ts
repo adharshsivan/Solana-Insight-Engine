@@ -165,10 +165,7 @@ export function refreshPools(): void {
     }
   }
 
-  // Always ensure baseline synthetic coverage
-  buildSyntheticPools();
-
-  logger.debug({ live, total: poolCache.size }, "Pools refreshed");
+  logger.debug({ live, total: poolCache.size }, "Pools refreshed (live only)");
 }
 
 export function getPools(dex?: string, token?: string, limit?: number): PoolData[] {

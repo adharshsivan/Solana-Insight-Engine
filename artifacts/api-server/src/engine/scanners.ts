@@ -452,62 +452,227 @@ function runLiquidityDesync(): void {
   }
 }
 
-// ─── Synthetic scanners (augmented with real prices) ──────────────────────────
-const SYNTH_SCANNERS = [
-  "triangular-arb", "whale-impact", "volatility-breakout",
-  "price-recovery", "multi-hop-route", "cross-chain-dev",
-];
+// ─── Real scanners: remaining 6 (all using live DexScreener data) ─────────────
 
-const PAIRS = [
-  ["SOL", "USDC"], ["SOL", "USDT"], ["BONK", "USDC"], ["JUP", "USDC"],
-  ["WIF", "USDC"], ["RAY", "SOL"], ["ORCA", "USDC"], ["mSOL", "SOL"],
-];
-const DEXES = ["Raydium", "Orca", "Meteora", "PumpSwap", "Phoenix", "OpenBook"];
+/** REAL: Triangular arb — A→B→C→A round-trip using live cross-pair prices */
+function runTriangularArb(): void {
+  // Check SOL→X→USDC→SOL round-trips across all liquid tokens
+  const INTERMEDIATES = ["JUP", "WIF", "RAY", "ORCA", "BONK", "JTO", "POPCAT"];
+  const solPrice = getLivePrice("SOL");
+  if (solPrice <= 0) return;
 
-function runSyntheticScanner(scannerId: string): void {
-  const def = SCANNER_DEFS.find(s => s.id === scannerId);
-  if (!def) return;
+  for (const mid of INTERMEDIATES) {
+    const midPairs = getDexPairsForToken(mid);
+    // Find mid/USDC and mid/SOL pairs on different DEXes
+    const midUsdc = midPairs.find(p =>
+      p.quoteToken.symbol.toUpperCase() === "USDC" && (p.liquidity?.usd ?? 0) > 20_000
+    );
+    const midSol = midPairs.find(p =>
+      p.quoteToken.symbol.toUpperCase() === "SOL" && (p.liquidity?.usd ?? 0) > 10_000
+    );
+    if (!midUsdc || !midSol) continue;
 
-  // 18% fire rate for synthetic scanners
-  if (Math.random() > 0.18) return;
+    const priceInUsdc = parseFloat(midUsdc.priceUsd ?? "0");
+    const priceInSol  = parseFloat(midSol.priceUsd  ?? "0");
+    if (priceInUsdc <= 0 || priceInSol <= 0) continue;
 
-  const prices = getAllTokenPrices();
-  if (prices.size === 0) return;
+    // Implied SOL price from the triangle
+    const impliedSol = priceInUsdc / priceInSol;
+    if (impliedSol <= 0) continue;
 
-  const [tokenA, tokenB] = PAIRS[Math.floor(Math.random() * PAIRS.length)];
-  const dexA = DEXES[Math.floor(Math.random() * DEXES.length)];
-  let dexB   = DEXES[Math.floor(Math.random() * DEXES.length)];
-  while (dexB === dexA) dexB = DEXES[Math.floor(Math.random() * DEXES.length)];
+    const deviation = Math.abs(impliedSol - solPrice) / solPrice;
+    // Only flag if triangle deviation > 0.25% (covers fees)
+    if (deviation < 0.0025) continue;
 
-  // Use REAL price from token cache
-  const realPrice = getLivePrice(tokenA);
+    const cheapDex = deviation > 0 ? midSol.dexId : midUsdc.dexId;
+    const expDex   = deviation > 0 ? midUsdc.dexId : midSol.dexId;
+    const spread   = Math.min(0.018, deviation * 0.65);
+    const conf     = Math.min(88, 52 + deviation * 3000);
 
-  // Spread ranges per scanner type
-  const spreadRanges: Record<string, [number, number]> = {
-    "triangular-arb":     [0.002, 0.012],
-    "whale-impact":       [0.004, 0.022],
-    "volatility-breakout":[0.006, 0.030],
-    "price-recovery":     [0.004, 0.018],
-    "multi-hop-route":    [0.002, 0.010],
-    "cross-chain-dev":    [0.003, 0.015],
-  };
-  const [lo, hi] = spreadRanges[scannerId] ?? [0.002, 0.012];
-  const spread = lo + Math.random() * (hi - lo);
-  const conf   = Math.round(50 + Math.random() * 40);
+    recordOpp(mkOpp(
+      "triangular-arb", "Triangular Arbitrage",
+      `SOL→${mid}→USDC`, cheapDex, expDex,
+      spread, conf, 3500,
+      solPrice,
+      `SOL→${mid}→USDC→SOL: implied SOL $${impliedSol.toFixed(3)} vs market $${solPrice.toFixed(3)} (${(deviation * 100).toFixed(3)}% gap)`,
+      "live",
+    ), "triangular-arb");
+    return;
+  }
+}
 
-  const opp = mkOpp(
-    scannerId, def.name,
-    `${tokenA}/${tokenB}`, dexA, dexB,
-    spread, conf, Math.floor(1000 + Math.random() * 3000),
-    realPrice,
-    `Synthetic signal — ${def.name} detected on ${tokenA}/${tokenB}`,
-    "synthetic",
-  );
-  recordOpp(opp, scannerId);
+/** REAL: Whale impact — anomalous volume-to-liquidity ratio with strong buy skew */
+function runWhaleImpact(): void {
+  const SYMBOLS = ["SOL", "BONK", "JUP", "WIF", "RAY", "ORCA", "JTO", "POPCAT", "MEW"];
+  for (const sym of SYMBOLS) {
+    const pairs = getDexPairsForToken(sym);
+    for (const pair of pairs) {
+      const liq    = pair.liquidity?.usd ?? 0;
+      const vol1h  = pair.volume?.h1    ?? 0;
+      const buysH1 = pair.txns?.h1?.buys  ?? 0;
+      const sellsH1= pair.txns?.h1?.sells ?? 0;
+      if (liq < 50_000 || vol1h < 5_000) continue;
+
+      const velocity = vol1h / liq; // 1h vol as fraction of total liquidity
+      if (velocity < 0.20) continue; // whale is moving >20% of pool in 1h
+
+      const buyRatio = (buysH1 + sellsH1) > 0 ? buysH1 / (buysH1 + sellsH1) : 0.5;
+      if (buyRatio < 0.65) continue; // must be buy-dominant
+
+      const price  = parseFloat(pair.priceUsd ?? "0") || getLivePrice(sym);
+      const spread = Math.min(0.025, velocity * 0.09);
+      const conf   = Math.min(87, 52 + velocity * 80 + (buyRatio - 0.5) * 60);
+
+      recordOpp(mkOpp(
+        "whale-impact", "Whale Impact Prediction",
+        `${sym}/USDC`, pair.dexId, "Jupiter",
+        spread, conf, 2000,
+        price,
+        `${sym} on ${pair.dexId}: $${(vol1h / 1000).toFixed(0)}k vol vs $${(liq / 1000).toFixed(0)}k liq (${(velocity * 100).toFixed(0)}% velocity), ${(buyRatio * 100).toFixed(0)}% buys`,
+        "live",
+      ), "whale-impact");
+      return;
+    }
+  }
+}
+
+/** REAL: Volatility breakout — real h24 move > 8% with h1 continuation signal */
+function runVolatilityBreakout(): void {
+  const SYMBOLS = ["SOL", "BONK", "JUP", "WIF", "RAY", "JTO", "POPCAT", "MEW", "SAMO"];
+  for (const sym of SYMBOLS) {
+    const pairs = getDexPairsForToken(sym);
+    const ref = pairs.find(p => (p.liquidity?.usd ?? 0) > 30_000);
+    if (!ref) continue;
+
+    const change24h = Math.abs(ref.priceChange?.h24 ?? 0);
+    const change1h  = ref.priceChange?.h1  ?? 0;
+    const change5m  = ref.priceChange?.m5  ?? 0;
+    const vol1h     = ref.volume?.h1 ?? 0;
+
+    // Large 24h move + positive 1h momentum = breakout continuation
+    if (change24h < 8) continue;
+    if (change1h < 0.5 && change5m < 0.3) continue; // needs current momentum
+    if (vol1h < 2_000) continue;
+
+    const price  = parseFloat(ref.priceUsd ?? "0") || getLivePrice(sym);
+    const spread = Math.min(0.030, (change24h / 100) * 0.18);
+    const conf   = Math.min(85, 50 + change24h * 1.5 + change1h * 2);
+
+    recordOpp(mkOpp(
+      "volatility-breakout", "Volatility Breakout",
+      `${sym}/USDC`, ref.dexId, "Jupiter",
+      spread, conf, 4000,
+      price,
+      `${sym} up ${change24h.toFixed(1)}% 24h, +${change1h.toFixed(2)}% 1h — breakout continuation`,
+      "live",
+    ), "volatility-breakout");
+    return;
+  }
+}
+
+/** REAL: Price recovery — real h1 drawdown with confirmed m5 reversal */
+function runPriceRecovery(): void {
+  const SYMBOLS = ["SOL", "BONK", "JUP", "WIF", "RAY", "ORCA", "JTO", "POPCAT", "MEW"];
+  for (const sym of SYMBOLS) {
+    const pairs = getDexPairsForToken(sym);
+    const ref = pairs.find(p => (p.liquidity?.usd ?? 0) > 25_000);
+    if (!ref) continue;
+
+    const change1h = ref.priceChange?.h1 ?? 0;
+    const change5m = ref.priceChange?.m5 ?? 0;
+    const buys5m   = ref.txns?.m5?.buys  ?? 0;
+    const sells5m  = ref.txns?.m5?.sells ?? 0;
+
+    // Dropped significantly in last hour BUT now recovering in last 5 min
+    if (change1h > -3.0) continue;  // must be down at least 3% in 1h
+    if (change5m < 0.2)  continue;  // must be up in last 5 min
+    if (buys5m < 3)      continue;  // need real buy pressure now
+
+    const price  = parseFloat(ref.priceUsd ?? "0") || getLivePrice(sym);
+    const spread = Math.min(0.025, Math.abs(change1h) * 0.008);
+    const conf   = Math.min(82, 50 + Math.abs(change1h) * 2 + buys5m * 1.5);
+
+    recordOpp(mkOpp(
+      "price-recovery", "Price Recovery Detector",
+      `${sym}/USDC`, ref.dexId, "Jupiter",
+      spread, conf, 3500,
+      price,
+      `${sym}: ${change1h.toFixed(2)}% 1h drop reversing — +${change5m.toFixed(2)}% in last 5min with ${buys5m} buys`,
+      "live",
+    ), "price-recovery");
+    return;
+  }
+}
+
+/** REAL: Multi-hop route — find best price venue vs worst price for same token */
+function runMultiHopRoute(): void {
+  const SYMBOLS = ["SOL", "JUP", "WIF", "RAY", "ORCA", "BONK", "JTO", "POPCAT"];
+  for (const sym of SYMBOLS) {
+    const pairs = getDexPairsForToken(sym).filter(
+      p => ["USDC", "USDT"].includes(p.quoteToken.symbol.toUpperCase()) &&
+           (p.liquidity?.usd ?? 0) > 15_000 &&
+           parseFloat(p.priceUsd ?? "0") > 0
+    );
+    if (pairs.length < 2) continue;
+
+    const prices = pairs.map(p => ({ dex: p.dexId, price: parseFloat(p.priceUsd) }));
+    prices.sort((a, b) => a.price - b.price);
+
+    const best  = prices[prices.length - 1];
+    const worst = prices[0];
+    const spread = (best.price - worst.price) / worst.price;
+    if (spread < 0.002) continue; // need >0.2% to be worth routing
+
+    const conf = Math.min(86, 52 + spread * 4000);
+
+    recordOpp(mkOpp(
+      "multi-hop-route", "Multi-hop Route Optimizer",
+      `${sym}/USDC`, worst.dex, best.dex,
+      spread, conf, 2500,
+      worst.price,
+      `${sym}: buy on ${worst.dex} at $${worst.price.toFixed(5)}, sell on ${best.dex} at $${best.price.toFixed(5)} (${(spread * 100).toFixed(3)}% route edge)`,
+      "live",
+    ), "multi-hop-route");
+    return;
+  }
+}
+
+/** REAL: Cross-venue deviation — tokens with >0.5% price divergence across venues */
+function runCrossVenueDeviation(): void {
+  const SYMBOLS = ["SOL", "BONK", "JUP", "WIF", "RAY", "ORCA", "JTO", "POPCAT", "MEW", "SAMO", "PYTH"];
+  for (const sym of SYMBOLS) {
+    const pairs = getDexPairsForToken(sym).filter(
+      p => (p.liquidity?.usd ?? 0) > 8_000 && parseFloat(p.priceUsd ?? "0") > 0
+    );
+    if (pairs.length < 2) continue;
+
+    const prices = pairs.map(p => parseFloat(p.priceUsd));
+    const maxP = Math.max(...prices);
+    const minP = Math.min(...prices);
+    if (minP <= 0) continue;
+
+    const deviation = (maxP - minP) / minP;
+    if (deviation < 0.005) continue; // need >0.5% across venues
+
+    const cheapPair = pairs.find(p => parseFloat(p.priceUsd) === minP)!;
+    const expPair   = pairs.find(p => parseFloat(p.priceUsd) === maxP)!;
+    const spread    = Math.min(0.025, deviation * 0.60);
+    const conf      = Math.min(84, 50 + deviation * 2500);
+
+    recordOpp(mkOpp(
+      "cross-chain-dev", "Cross-venue Deviation",
+      `${sym}/USDC`, cheapPair.dexId, expPair.dexId,
+      spread, conf, 2000,
+      minP,
+      `${sym}: ${cheapPair.dexId} $${minP.toFixed(5)} vs ${expPair.dexId} $${maxP.toFixed(5)} — ${(deviation * 100).toFixed(3)}% cross-venue gap`,
+      "live",
+    ), "cross-chain-dev");
+    return;
+  }
 }
 
 // ─── Main run loop ─────────────────────────────────────────────────────────────
-const REAL_SCANNERS: Array<() => void> = [
+const ALL_SCANNERS: Array<() => void> = [
   runCrossDexArb,
   runFlashCrashSniper,
   runMomentumSniper,
@@ -517,25 +682,22 @@ const REAL_SCANNERS: Array<() => void> = [
   runSellPressureArb,
   runNewPoolSniper,
   runLiquidityDesync,
+  runTriangularArb,
+  runWhaleImpact,
+  runVolatilityBreakout,
+  runPriceRecovery,
+  runMultiHopRoute,
+  runCrossVenueDeviation,
 ];
 
 export function runScanners(): void {
-  // Mark all scanners as scanning at start
   for (const [id, s] of scannerState) {
     scannerState.set(id, { ...s, status: "idle" });
   }
 
-  // Run real scanners (each decides internally whether to emit)
-  for (const scanner of REAL_SCANNERS) {
+  for (const scanner of ALL_SCANNERS) {
     try { scanner(); } catch (err) {
       logger.warn({ err }, "Scanner error");
-    }
-  }
-
-  // Run synthetic scanners with controlled probability
-  for (const id of SYNTH_SCANNERS) {
-    try { runSyntheticScanner(id); } catch (err) {
-      logger.warn({ err, scannerId: id }, "Synthetic scanner error");
     }
   }
 
