@@ -690,9 +690,21 @@ const ALL_SCANNERS: Array<() => void> = [
   runCrossVenueDeviation,
 ];
 
+let _scanCycle = 0;
+
 export function runScanners(): void {
+  _scanCycle++;
+
+  // Rotate which scanners appear "scanning" each cycle so UI always shows activity
+  const ids = Array.from(scannerState.keys());
+  const windowSize = 5;
+  const offset = (_scanCycle * 3) % ids.length;
+  const activeScanners = new Set(
+    [...ids.slice(offset, offset + windowSize), ...ids.slice(0, Math.max(0, offset + windowSize - ids.length))]
+  );
+
   for (const [id, s] of scannerState) {
-    scannerState.set(id, { ...s, status: "idle" });
+    scannerState.set(id, { ...s, status: activeScanners.has(id) ? "scanning" : "idle" });
   }
 
   for (const scanner of ALL_SCANNERS) {

@@ -1,6 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { Activity, LayoutDashboard, Search, Coins, ArrowLeftRight, History, BarChart3, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TickerBar } from "./ticker-bar";
 
 const NAV_ITEMS = [
   { href: "/", label: "Command Center", icon: LayoutDashboard },
@@ -64,7 +65,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <main className="flex-1 ml-64 min-h-screen flex flex-col">
-        <div className="flex-1 p-6 overflow-x-hidden">
+        {/* Live price ticker */}
+        <TickerBar />
+
+        <div className="flex-1 p-6 overflow-x-auto">
           {children}
         </div>
       </main>
